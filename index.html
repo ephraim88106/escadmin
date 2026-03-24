@@ -166,47 +166,12 @@
             appId: "1:411200026634:web:afd8074af0d02ee93087f3"
         };
 
-        // 텔레그램 설정 반영
-        const TELEGRAM_TOKEN = "8437130594:AAH6xOucJ6d2cbC_lnL7nc9LttOx9cq63xc";
-        const TELEGRAM_CHAT_IDS = ["8478291658", "8789976868"];
-
         const app = initializeApp(firebaseConfig);
         const db = getDatabase(app);
         const inquiriesRef = ref(db, 'inquiries');
 
         let allInquiries = {};
         let currentFilter = '전체';
-        let isFirstLoad = true;
-
-        // 텔레그램 발송 (다중 ID 지원)
-        async function sendTelegramAlert(item) {
-            const text = `
-🚨 [에브라임 새 접수]
-- 분류: ${item.category}
-- 지점: ${item.branch}
-- 좌석: ${item.seat}
-- 내용: ${item.content}
-- 시간: ${item.time || '-'}
-            `.trim();
-
-            const url = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`;
-            
-            // 모든 채팅 ID에 순차적으로 발송
-            for (const chatid of TELEGRAM_CHAT_IDS) {
-                try {
-                    await fetch(url, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            chat_id: chatid,
-                            text: text
-                        })
-                    });
-                } catch (e) {
-                    console.error(`${chatid}로 알림 발송 실패:`, e);
-                }
-            }
-        }
 
         onValue(ref(db, '.info/connected'), (snap) => {
             const badge = document.getElementById('conn-badge');
@@ -224,25 +189,19 @@
         });
 
         onValue(query(inquiriesRef, orderByChild('timestamp')), (snapshot) => {
-            const newData = {};
+            allInquiries = {};
             snapshot.forEach((child) => {
-                newData[child.key] = { ...child.val(), _key: child.key };
+                allInquiries[child.key] = { ...child.val(), _key: child.key };
             });
-
-            if (!isFirstLoad) {
-                const newKeys = Object.keys(newData).filter(key => !allInquiries.hasOwnProperty(key));
-                newKeys.forEach(key => {
-                    const item = newData[key];
-                    if(item.status === 'PENDING') {
-                        sendTelegramAlert(item);
-                    }
-                });
-            }
-
-            allInquiries = newData;
-            isFirstLoad = false;
             renderDashboard();
         });
+
+        function getFiltered() {
+            const items = Object.values(allInquiries).reverse();
+            if (currentFilter === '전체') return items;
+            if (currentFilter === '대기중') return items.filter(i => i.status === 'PENDING');
+            return items.filter(i => i.category === currentFilter);
+        }
 
         window.renderDashboard = function() {
             updateStats();
@@ -307,13 +266,6 @@
                 `;
                 wrap.appendChild(card);
             });
-        }
-
-        function getFiltered() {
-            const items = Object.values(allInquiries).reverse();
-            if (currentFilter === '전체') return items;
-            if (currentFilter === '대기중') return items.filter(i => i.status === 'PENDING');
-            return items.filter(i => i.category === currentFilter);
         }
 
         window.completeInquiry = async function(key) {
